@@ -90,31 +90,96 @@ def fig_scores(m, groups, out, score="nM_RMSE_corr", agg="median"):
     save(fig, out, "fig2_scores")
 
 
+def _place_labels(ax, fig, pts, labels, fontsize=7.5):
+    """Put each label next to its point where it overlaps no other label, no point and stays inside the axes:
+    tries 12 positions around the point (nearest first) and keeps the one with the least overlap."""
+    fig.canvas.draw()
+    rend = fig.canvas.get_renderer()
+    axbb = ax.get_window_extent(rend)
+    disp = [ax.transData.transform(p) for p in pts]
+    cands = [(7, 0, "left", "center"), (-7, 0, "right", "center"), (0, 8, "center", "bottom"),
+             (0, -8, "center", "top"), (6, 6, "left", "bottom"), (-6, 6, "right", "bottom"),
+             (6, -6, "left", "top"), (-6, -6, "right", "top"), (14, 13, "left", "bottom"),
+             (-14, 13, "right", "bottom"), (14, -13, "left", "top"), (-14, -13, "right", "top")]
+
+    def area(b1, b2):
+        w = min(b1.x1, b2.x1) - max(b1.x0, b2.x0)
+        h = min(b1.y1, b2.y1) - max(b1.y0, b2.y0)
+        return w * h if w > 0 and h > 0 else 0.0
+
+    placed = []
+    for i in sorted(range(len(pts)), key=lambda k: (pts[k][0], pts[k][1])):
+        best = None
+        for rank, (dx, dy, ha, va) in enumerate(cands):
+            t = ax.annotate(labels[i], pts[i], xytext=(dx, dy), textcoords="offset points", ha=ha, va=va,
+                            fontsize=fontsize, color=INK,
+                            arrowprops=dict(arrowstyle="-", color=INK2, lw=0.5, shrinkA=0, shrinkB=3)
+                            if abs(dx) > 10 else None)
+            bb = t.get_window_extent(rend).expanded(1.08, 1.25)
+            cost = sum(area(bb, q) for q in placed)
+            pad = 9                                                       # keep clear of other points (px)
+            cost += sum(1e4 for k, (x, y) in enumerate(disp)
+                        if k != i and bb.x0 - pad <= x <= bb.x1 + pad and bb.y0 - pad <= y <= bb.y1 + pad)
+            near = min((abs(x - disp[i][0]) + abs(y - disp[i][1]) for k, (x, y) in enumerate(disp) if k != i),
+                       default=1e9)
+            cx, cy = (bb.x0 + bb.x1) / 2, (bb.y0 + bb.y1) / 2              # a label must sit nearer its own point
+            own = abs(cx - disp[i][0]) + abs(cy - disp[i][1])
+            cost += sum(5e3 for k, (x, y) in enumerate(disp) if k != i and abs(cx - x) + abs(cy - y) < own) if near < 120 else 0
+            out = max(0, axbb.x0 - bb.x0) + max(0, bb.x1 - axbb.x1) + max(0, axbb.y0 - bb.y0) + max(0, bb.y1 - axbb.y1)
+            cost += out * 200 + rank
+            if best is None or cost < best[0]:
+                if best is not None:
+                    best[1].remove()
+                best = (cost, t, bb)
+            else:
+                t.remove()
+        placed.append(best[2])
+
+
 def fig_quality_time(m, out, score="nM_RMSE_corr", agg="median"):
-    d = m[m.level != "baseline"].groupby(["method", "level"])[[score, "time_pipeline_s"]].agg(agg)
-    d = d.rename(columns={score: "nM_RMSE_corr"})
-    fig, ax = plt.subplots(figsize=(4.6, 3.3))
-    for (meth, lev), r in d.iterrows():
-        col = C_INT if lev == "intensity" else C_MM
-        ax.scatter(r.time_pipeline_s, r.nM_RMSE_corr, s=46, color=col, edgecolor="white", linewidth=1.5, zorder=3,
-                   marker="o" if lev == "intensity" else "s")
-        off, ha = ((6, 3), "left") if lev == "intensity" else ((6, -9), "left")
-        ax.annotate(NAMES.get(meth, meth), (r.time_pipeline_s, r.nM_RMSE_corr), xytext=off, ha=ha,
-                    textcoords="offset points", fontsize=7, color=INK)
-    base = m[m.level == "baseline"].groupby(["method", "value"], dropna=False)[score].agg(agg)
+    """Error against run time (one frame -> maps), ONE point per method at its better level, labels placed so they
+    do not overlap. Averaging baselines are horizontal lines; those above the plotted range are listed at the top."""
+    d = m[m.level != "baseline"].groupby(["method", "level"])[[score, "time_pipeline_s"]].agg(agg).reset_index()
+    d = d.loc[d.groupby("method")[score].idxmin()]                      # better level per method
+    b = m[m.level == "baseline"].copy()
+    b["value"] = pd.to_numeric(b["value"], errors="coerce")             # mixed runs store "8.0" or 8.0
+    base = b.groupby(["method", "value"], dropna=False)[score].agg(agg)
+    fig, ax = plt.subplots(figsize=(5.4, 3.6))
+    pts, labs = [], []
+    for _, r in d.iterrows():
+        mm = r.level == "mm"
+        ax.scatter(r.time_pipeline_s, r[score], s=48, color=C_MM if mm else C_INT, edgecolor="white", linewidth=1.5,
+                   zorder=3, marker="s" if mm else "o")
+        pts.append((r.time_pipeline_s, r[score]))
+        labs.append(f"{NAMES.get(r.method, r.method)} ({'MM' if mm else 'int.'})")
+    ys = [p[1] for p in pts]
+    n_max = max(v for mt, v in base.index if mt == "average")
+    avg8 = [y for (meth, val), y in base.items() if meth == "average" and val == n_max]
+    span = max(ys + avg8) - min(ys)                                     # a scatter: the axis need not start at 0
+    lo, hi = min(ys) - 0.12 * span, max(ys + avg8) + 0.18 * span
+    ax.set_ylim(lo, hi)
+    above = []
     for (meth, val), y in base.items():
-        lab = "single frame" if meth == "none" else f"average of {int(val)}"
-        ax.axhline(y, color=INK2, lw=0.8, ls="--" if meth == "average" else "-", zorder=0)
-        ax.text(1.02, y, lab, transform=ax.get_yaxis_transform(), fontsize=7,
-                color=INK2, va="center")
+        lab = "single frame" if meth == "none" else f"average of {int(val)} frames"
+        if y <= hi:
+            ax.axhline(y, color=INK2, lw=0.8, ls="--" if meth == "average" else "-", zorder=0)
+            ax.text(0.99, y, lab, transform=ax.get_yaxis_transform(), fontsize=7, color=INK2, ha="right", va="bottom")
+        else:
+            above.append(f"{lab} {y:.3f}")
+    if above:
+        ax.text(0.01, 0.99, "off the top: " + ", ".join(above), transform=ax.transAxes, fontsize=6.5, color=INK2,
+                va="top", ha="left")
     ax.set_xscale("log")
-    ax.set_xlabel("run time, one frame to maps (s)")
+    xs = [p[0] for p in pts]
+    ax.set_xlim(min(xs) / 2.2, max(xs) * 2.2)
+    ax.set_xlabel("run time, one frame to maps (s, log scale)")
     ax.set_ylabel(f"Mueller-matrix error ({score}, {agg})")
     ax.scatter([], [], color=C_INT, marker="o", label="intensity level")
     ax.scatter([], [], color=C_MM, marker="s", label="MM level")
     ax.legend(frameon=False, fontsize=8, loc="lower center", ncol=2, bbox_to_anchor=(0.5, 1.0))
     ax.grid(color=GRID, lw=0.6)
     ax.set_axisbelow(True)
+    _place_labels(ax, fig, pts, labs)
     save(fig, out, "fig3_quality_vs_time")
 
 
