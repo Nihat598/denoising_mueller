@@ -40,7 +40,7 @@ from denoising_mueller.polarimetry.reconstruction import (find_calibration,     
 C_INT, C_MM = "#2a78d6", "#eb6834"
 INK, INK2, GRID = "#1f1f1e", "#5f5e58", "#d9d8d2"
 NAMES = {"median": "Median", "gaussian": "Gaussian", "nlm": "NLM", "wavelet": "Wavelet", "tv": "TV",
-         "bm3d": "BM3D", "pddn": "PDDN", "n2n": "Noise2Noise"}
+         "bm3d": "BM3D", "pddn": "PDDN", "n2n": "N2N"}
 plt.rcParams.update({"font.size": 9, "axes.edgecolor": INK2, "axes.labelcolor": INK, "xtick.color": INK2,
                      "ytick.color": INK2, "axes.spines.top": False, "axes.spines.right": False,
                      "savefig.dpi": 300, "font.family": "DejaVu Sans"})
