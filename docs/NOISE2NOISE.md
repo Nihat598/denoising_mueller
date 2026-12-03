@@ -197,3 +197,12 @@ python scripts/make_paper_figures.py --config configs/compare_levels_calf.yaml \
   true error of the normalized matrix 0.0087 for Noise2Noise vs 0.0205 for the 8-frame average, 0.0164 for a
   Gaussian filter and 0.0060 for NLM (the synthetic sample is very smooth, the ideal case for NLM); the corrected
   score `nM_RMSE_corr` equals the true error. The real training (more data, 50 000 iterations) runs on the GPU.
+
+## Known-truth test (3 December 2026)
+
+Five 64-frame acquisitions of paper sheets (retardance ~0°) and a quarter-wave plate in double pass (nominal 180°)
+test which method gives the correct retardance, against a noise-free value extrapolated from the frame averages. In
+short: Noise2Noise at the MM level, from one frame, lands on the noise-free value (within 0.2° on paper and 0.2–0.65° on
+the plate), while even the 64-frame average stays 1.6–2.1° too far. Details, figures and tables:
+[docs/KNOWN_TRUTH_64FRAMES.md](KNOWN_TRUTH_64FRAMES.md); code: `scripts/known_truth_64frames.py`. Curated figures of all
+the Noise2Noise results are in `docs/figures/`.
